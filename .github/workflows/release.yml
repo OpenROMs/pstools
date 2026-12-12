@@ -19,6 +19,10 @@ jobs:
         include:
           - os: ubuntu-latest
             name: linux-x86_64
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+          - os: macos-15
+            name: macos-arm64
           - os: macos-15-intel
             name: macos-x86_64
           - os: windows-latest
@@ -26,7 +30,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: command -v ninja >/dev/null || brew install ninja
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja -y --no-progress
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_FLAGS="-static-libstdc++ -static-libgcc"
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
@@ -35,6 +62,30 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -C Release
 
+      - name: Verify runtime dependencies (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ldd build/pstools
+          if ldd build/pstools | grep -q 'not found'; then
+            echo "pstools has unresolved shared libraries" >&2
+            exit 1
+          fi
+
+      - name: Verify runtime dependencies (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          otool -L build/pstools
+          unexpected=$(otool -L build/pstools | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)' || true)
+          if [ -n "$unexpected" ]; then
+            echo "pstools links against non-system libraries:" >&2
+            echo "$unexpected" >&2
+            exit 1
+          fi
+
       - name: Package (Unix)
         if: runner.os != 'Windows'
         shell: bash
@@ -42,9 +93,9 @@ jobs:
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p dist
-          cp README.md LICENSE build/
+          cp README.md LICENSE ATTRIBUTION.md build/
           cd build
-          tar -czf "../dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz" pstools README.md LICENSE
+          tar -czf "../dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz" pstools README.md LICENSE ATTRIBUTION.md
           cd ../dist
           sha256sum "pstools-${VERSION}-${{ matrix.name }}.tar.gz" > "pstools-${VERSION}-${{ matrix.name }}.tar.gz.sha256"
 
@@ -54,8 +105,8 @@ jobs:
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v',''
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item README.md, LICENSE build/
-          Compress-Archive -Path build/pstools.exe, build/README.md, build/LICENSE -DestinationPath "dist/pstools-$version-${{ matrix.name }}.zip"
+          Copy-Item README.md, LICENSE, ATTRIBUTION.md build/
+          Compress-Archive -Path build/pstools.exe, build/README.md, build/LICENSE, build/ATTRIBUTION.md -DestinationPath "dist/pstools-$version-${{ matrix.name }}.zip"
           (Get-FileHash "dist/pstools-$version-${{ matrix.name }}.zip" -Algorithm SHA256).Hash.ToLower() + "  pstools-$version-${{ matrix.name }}.zip" | Set-Content "dist/pstools-$version-${{ matrix.name }}.zip.sha256"
 
       - uses: actions/upload-artifact@v4

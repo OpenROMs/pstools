@@ -19,6 +19,8 @@ ctest --test-dir build --output-on-failure
 
 The only build dependencies are CMake 3.20+, a C++17 compiler, Python 3 (for embedding the two PSP resources at configure time), and a C compiler. zlib, OpenSSL and libpng are **not** required: AES, deflate and JSON are vendored under `third_party/`.
 
+Release builds cover `windows-x86_64`, `linux-x86_64`, `linux-arm64`, `macos-arm64` and `macos-x86_64`. The Linux and macOS jobs run `ldd` / `otool -L` and fail if the executable has an unresolved or non-system dependency, so the archives stay self-contained.
+
 ## Commands
 
 ```bash
