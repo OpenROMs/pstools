@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: macos-13
+            name: macos-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          cp README.md LICENSE build/
+          cd build
+          tar -czf "../dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz" pstools README.md LICENSE
+          cd ..
+          sha256sum "dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz" > "dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz.sha256"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v',''
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item README.md, LICENSE build/
+          Compress-Archive -Path build/pstools.exe, build/README.md, build/LICENSE -DestinationPath "dist/pstools-$version-${{ matrix.name }}.zip"
+          (Get-FileHash "dist/pstools-$version-${{ matrix.name }}.zip" -Algorithm SHA256).Hash.ToLower() + "  pstools-$version-${{ matrix.name }}.zip" | Set-Content "dist/pstools-$version-${{ matrix.name }}.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pstools-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List assets
+        run: ls -l dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
