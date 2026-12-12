@@ -45,8 +45,8 @@ jobs:
           cp README.md LICENSE build/
           cd build
           tar -czf "../dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz" pstools README.md LICENSE
-          cd ..
-          sha256sum "dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz" > "dist/pstools-${VERSION}-${{ matrix.name }}.tar.gz.sha256"
+          cd ../dist
+          sha256sum "pstools-${VERSION}-${{ matrix.name }}.tar.gz" > "pstools-${VERSION}-${{ matrix.name }}.tar.gz.sha256"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
